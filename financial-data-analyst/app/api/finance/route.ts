@@ -11,7 +11,7 @@ const anthropic = new Anthropic({
 export const runtime = "edge";
 
 // Helper to validate base64
-const isValidBase64 = (str: string) => {
+export const isValidBase64 = (str: string) => {
   try {
     return btoa(atob(str)) === str;
   } catch (err) {
