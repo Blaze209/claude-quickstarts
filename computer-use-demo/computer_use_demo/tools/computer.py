@@ -164,7 +164,7 @@ class BaseComputerTool:
                 raise ToolError(output=f"{text} must be a string")
 
             if action == "key":
-                command_parts = [self.xdotool, f"key -- {text}"]
+                command_parts = [self.xdotool, f"key -- {shlex.quote(text)}"]
                 return await self.shell(" ".join(command_parts))
             elif action == "type":
                 results: list[ToolResult] = []

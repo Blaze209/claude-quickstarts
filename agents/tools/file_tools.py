@@ -7,6 +7,16 @@ from pathlib import Path
 
 from .base import Tool
 
+AGENT_WORKSPACE = Path(os.getenv("AGENT_WORKSPACE", ".")).resolve()
+
+
+def validate_path(path: str | Path) -> Path:
+    """Validate that the path is within the AGENT_WORKSPACE."""
+    resolved_path = Path(path).resolve()
+    if not str(resolved_path).startswith(str(AGENT_WORKSPACE)):
+        raise ValueError(f"Access denied: {path} is outside the workspace")
+    return resolved_path
+
 
 class FileReadTool(Tool):
     """Tool for reading files and listing directories."""
@@ -73,13 +83,13 @@ class FileReadTool(Tool):
 
     async def _read_file(self, path: str, max_lines: int = 0) -> str:
         """Read a file from disk.
-        
+
         Args:
             path: Path to the file to read
             max_lines: Maximum number of lines to read (0 means read entire file)
         """
         try:
-            file_path = Path(path)
+            file_path = validate_path(path)
 
             if not file_path.exists():
                 return f"Error: File not found at {path}"
@@ -104,7 +114,7 @@ class FileReadTool(Tool):
     async def _list_files(self, directory: str, pattern: str = "*") -> str:
         """List files in a directory."""
         try:
-            dir_path = Path(directory)
+            dir_path = validate_path(directory)
 
             if not dir_path.exists():
                 return f"Error: Directory not found at {directory}"
@@ -214,7 +224,7 @@ class FileWriteTool(Tool):
     async def _write_file(self, path: str, content: str) -> str:
         """Write content to a file."""
         try:
-            file_path = Path(path)
+            file_path = validate_path(path)
             os.makedirs(file_path.parent, exist_ok=True)
 
             def write_sync():
@@ -232,7 +242,7 @@ class FileWriteTool(Tool):
     async def _edit_file(self, path: str, old_text: str, new_text: str) -> str:
         """Make targeted changes to a file."""
         try:
-            file_path = Path(path)
+            file_path = validate_path(path)
 
             if not file_path.exists():
                 return f"Error: File not found at {path}"
