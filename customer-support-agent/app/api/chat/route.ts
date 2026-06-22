@@ -65,9 +65,39 @@ export async function POST(req: Request) {
   const apiStart = performance.now();
   const measureTime = (label: string) => logTimestamp(label, apiStart);
 
-  // Extract data from the request body
-  const { messages, model, knowledgeBaseId } = await req.json();
+  let body;
+  try {
+    body = await req.json();
+  } catch (e) {
+    return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
+      status: 400,
+    });
+  }
+
+  // Extract and validate data from the request body
+  const { messages, model, knowledgeBaseId } = body;
+
+  if (!messages || !Array.isArray(messages) || messages.length === 0) {
+    return new Response(
+      JSON.stringify({ error: "Messages array is required and cannot be empty" }),
+      { status: 400 },
+    );
+  }
+
+  if (!model) {
+    return new Response(JSON.stringify({ error: "Model is required" }), {
+      status: 400,
+    });
+  }
+
   const latestMessage = messages[messages.length - 1].content;
+
+  if (!latestMessage || typeof latestMessage !== "string") {
+    return new Response(
+      JSON.stringify({ error: "Latest message content must be a string" }),
+      { status: 400 },
+    );
+  }
 
   console.log("📝 Latest Query:", latestMessage);
   measureTime("User Input Received");
