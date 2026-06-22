@@ -404,6 +404,11 @@ class BrowserTool(BaseAnthropicTool):
             if not url.startswith(("http://", "https://", "file://", "about:")):
                 url = f"https://{url}"
 
+            if not url.startswith(("http://", "https://")):
+                raise ToolError(
+                    f"Invalid URL scheme: {url}. Only http and https are allowed."
+                )
+
             await self._page.goto(url, wait_until="domcontentloaded")
             await asyncio.sleep(2)  # Wait for page to stabilize
 
