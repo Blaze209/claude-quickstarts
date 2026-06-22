@@ -4,8 +4,22 @@ import asyncio
 import glob
 import os
 from pathlib import Path
+from typing import Optional
 
 from .base import Tool
+
+# Sandbox directory for file operations
+BASE_DIR = Path(os.environ.get("AGENT_WORKSPACE", os.getcwd())).resolve()
+
+
+def validate_path(path: str) -> Path:
+    """Validate that the path is within the BASE_DIR."""
+    target_path = Path(path).resolve()
+    if not str(target_path).startswith(str(BASE_DIR)):
+        raise PermissionError(
+            f"Access denied: {path} is outside the allowed directory {BASE_DIR}"
+        )
+    return target_path
 
 
 class FileReadTool(Tool):
@@ -73,13 +87,13 @@ class FileReadTool(Tool):
 
     async def _read_file(self, path: str, max_lines: int = 0) -> str:
         """Read a file from disk.
-        
+
         Args:
             path: Path to the file to read
             max_lines: Maximum number of lines to read (0 means read entire file)
         """
         try:
-            file_path = Path(path)
+            file_path = validate_path(path)
 
             if not file_path.exists():
                 return f"Error: File not found at {path}"
@@ -104,7 +118,7 @@ class FileReadTool(Tool):
     async def _list_files(self, directory: str, pattern: str = "*") -> str:
         """List files in a directory."""
         try:
-            dir_path = Path(directory)
+            dir_path = validate_path(directory)
 
             if not dir_path.exists():
                 return f"Error: Directory not found at {directory}"
@@ -112,7 +126,7 @@ class FileReadTool(Tool):
                 return f"Error: {directory} is not a directory"
 
             def list_sync():
-                search_pattern = f"{directory}/{pattern}"
+                search_pattern = os.path.join(str(dir_path), pattern)
                 files = glob.glob(search_pattern)
 
                 if not files:
@@ -214,7 +228,7 @@ class FileWriteTool(Tool):
     async def _write_file(self, path: str, content: str) -> str:
         """Write content to a file."""
         try:
-            file_path = Path(path)
+            file_path = validate_path(path)
             os.makedirs(file_path.parent, exist_ok=True)
 
             def write_sync():
@@ -232,7 +246,7 @@ class FileWriteTool(Tool):
     async def _edit_file(self, path: str, old_text: str, new_text: str) -> str:
         """Make targeted changes to a file."""
         try:
-            file_path = Path(path)
+            file_path = validate_path(path)
 
             if not file_path.exists():
                 return f"Error: File not found at {path}"

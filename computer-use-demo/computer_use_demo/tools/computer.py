@@ -54,7 +54,6 @@ class Resolution(TypedDict):
 
 
 # sizes above XGA/WXGA are not recommended (see README.md)
-# scale down to one of these targets if ComputerTool._scaling_enabled is set
 MAX_SCALING_TARGETS: dict[str, Resolution] = {
     "XGA": Resolution(width=1024, height=768),  # 4:3
     "WXGA": Resolution(width=1280, height=800),  # 16:10
@@ -88,7 +87,6 @@ def chunks(s: str, chunk_size: int) -> list[str]:
 class BaseComputerTool:
     """
     A tool that allows the agent to interact with the screen, keyboard, and mouse of the current computer.
-    The tool parameters are defined by Anthropic and are not editable.
     """
 
     name: Literal["computer"] = "computer"
@@ -164,7 +162,7 @@ class BaseComputerTool:
                 raise ToolError(output=f"{text} must be a string")
 
             if action == "key":
-                command_parts = [self.xdotool, f"key -- {text}"]
+                command_parts = [self.xdotool, f"key -- {shlex.quote(text)}"]
                 return await self.shell(" ".join(command_parts))
             elif action == "type":
                 results: list[ToolResult] = []
@@ -226,16 +224,14 @@ class BaseComputerTool:
         return self.scale_coordinates(ScalingSource.API, coordinate[0], coordinate[1])
 
     async def screenshot(self):
-        """Take a screenshot of the current screen and return the base64 encoded image."""
+        """Take a screenshot of the current screen."""
         output_dir = Path(OUTPUT_DIR)
         await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
         path = output_dir / f"screenshot_{uuid4().hex}.png"
 
-        # Try gnome-screenshot first
         if shutil.which("gnome-screenshot"):
             screenshot_cmd = f"{self._display_prefix}gnome-screenshot -f {path} -p"
         else:
-            # Fall back to scrot if gnome-screenshot isn't available
             screenshot_cmd = f"{self._display_prefix}scrot -p {path}"
 
         result = await self.shell(screenshot_cmd, take_screenshot=False)
@@ -254,40 +250,35 @@ class BaseComputerTool:
         raise ToolError(f"Failed to take screenshot: {result.error}")
 
     async def shell(self, command: str, take_screenshot=True) -> ToolResult:
-        """Run a shell command and return the output, error, and optionally a screenshot."""
+        """Run a shell command."""
         _, stdout, stderr = await run(command)
         base64_image = None
 
         if take_screenshot:
-            # delay to let things settle before taking a screenshot
             await asyncio.sleep(self._screenshot_delay)
             base64_image = (await self.screenshot()).base64_image
 
         return ToolResult(output=stdout, error=stderr, base64_image=base64_image)
 
     def scale_coordinates(self, source: ScalingSource, x: int, y: int):
-        """Scale coordinates to a target maximum resolution."""
+        """Scale coordinates."""
         if not self._scaling_enabled:
             return x, y
         ratio = self.width / self.height
         target_dimension = None
         for dimension in MAX_SCALING_TARGETS.values():
-            # allow some error in the aspect ratio - not ratios are exactly 16:9
             if abs(dimension["width"] / dimension["height"] - ratio) < 0.02:
                 if dimension["width"] < self.width:
                     target_dimension = dimension
                 break
         if target_dimension is None:
             return x, y
-        # should be less than 1
         x_scaling_factor = target_dimension["width"] / self.width
         y_scaling_factor = target_dimension["height"] / self.height
         if source == ScalingSource.API:
             if x > self.width or y > self.height:
                 raise ToolError(f"Coordinates {x}, {y} are out of bounds")
-            # scale up
             return round(x / x_scaling_factor), round(y / y_scaling_factor)
-        # scale down
         return round(x * x_scaling_factor), round(y * y_scaling_factor)
 
 
@@ -350,10 +341,10 @@ class ComputerTool20250124(BaseComputerTool, BaseAnthropicTool):
 
             command_parts = [self.xdotool, mouse_move_part]
             if text:
-                command_parts.append(f"keydown {text}")
+                command_parts.append(f"keydown {shlex.quote(text)}")
             command_parts.append(f"click --repeat {scroll_amount} {scroll_button}")
             if text:
-                command_parts.append(f"keyup {text}")
+                command_parts.append(f"keyup {shlex.quote(text)}")
 
             return await self.shell(" ".join(command_parts))
 
@@ -397,10 +388,10 @@ class ComputerTool20250124(BaseComputerTool, BaseAnthropicTool):
 
             command_parts = [self.xdotool, mouse_move_part]
             if key:
-                command_parts.append(f"keydown {key}")
+                command_parts.append(f"keydown {shlex.quote(key)}")
             command_parts.append(f"click {CLICK_BUTTONS[action]}")
             if key:
-                command_parts.append(f"keyup {key}")
+                command_parts.append(f"keyup {shlex.quote(key)}")
 
             return await self.shell(" ".join(command_parts))
 
@@ -415,11 +406,11 @@ class ComputerTool20250124(BaseComputerTool, BaseAnthropicTool):
 
 
 class ComputerTool20251124(ComputerTool20250124):
-    api_type: Literal["computer_20251124"] = "computer_20251124"  # pyright: ignore[reportIncompatibleVariableOverride]
+    api_type: Literal["computer_20251124"] = "computer_20251124"
 
     @property
-    def options(self) -> ComputerToolOptions:  # pyright: ignore[reportIncompatibleMethodOverride]
-        return {**super().options, "enable_zoom": True}  # pyright: ignore[reportReturnType]
+    def options(self) -> ComputerToolOptions:
+        return {**super().options, "enable_zoom": True}
 
     async def __call__(
         self,
@@ -447,24 +438,19 @@ class ComputerTool20251124(ComputerTool20250124):
                 raise ToolError(f"{region=} must contain non-negative integers")
 
             x0, y0, x1, y1 = region
-            # Scale coordinates from API space to screen space
             x0, y0 = self.scale_coordinates(ScalingSource.API, x0, y0)
             x1, y1 = self.scale_coordinates(ScalingSource.API, x1, y1)
 
-            # Take a screenshot and crop to the specified region
             screenshot_result = await self.screenshot()
             if not screenshot_result.base64_image:
                 raise ToolError("Failed to take screenshot for zoom")
 
-            # Crop the image using ImageMagick convert
             output_dir = Path(OUTPUT_DIR)
             temp_path = output_dir / f"screenshot_{uuid4().hex}.png"
             cropped_path = output_dir / f"zoomed_{uuid4().hex}.png"
 
-            # Write the screenshot to a temp file
             temp_path.write_bytes(base64.b64decode(screenshot_result.base64_image))
 
-            # Crop using ImageMagick: convert input -crop WxH+X+Y output
             width = x1 - x0
             height = y1 - y0
             crop_cmd = f"convert {temp_path} -crop {width}x{height}+{x0}+{y0} +repage {cropped_path}"
